@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.NotificationManager
 import android.content.Intent
 import android.os.Bundle
+import android.os.Build
 import android.provider.Settings
 import android.view.ViewGroup
 import android.widget.Button
@@ -43,8 +44,9 @@ class MainActivity : Activity() {
   }
   label("PaisaTrack", 28f, true)
   label("UPI notification companion")
-  val active = (getSystemService(NOTIFICATION_SERVICE) as NotificationManager)
-   .isNotificationListenerAccessGranted(android.content.ComponentName(this, UpiNotificationListener::class.java))
+  val active = Build.VERSION.SDK_INT >= 27 &&
+   (getSystemService(NOTIFICATION_SERVICE) as NotificationManager)
+    .isNotificationListenerAccessGranted(android.content.ComponentName(this, UpiNotificationListener::class.java))
   label(if (active) "Detection permission: Enabled" else "Detection permission: Not enabled", 16f, true)
   action("Enable notification access") { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
   label("Supported: PhonePe • Google Pay • Paytm")
