@@ -27,12 +27,23 @@ h2{font-size:17px;margin:0 0 15px}.muted{color:var(--muted)}.grid{display:grid;g
 <div class="field"><label for="payment">Payment method</label><select id="payment"><option>UPI</option><option>Cash</option><option>Card</option><option>Bank transfer</option><option>Other</option></select></div>
 <div class="field full"><label for="note">Note / merchant</label><input id="note" maxlength="90" placeholder="e.g. Lunch, bus ticket, store name"></div>
 <div class="full"><button class="primary" type="submit">＋ Add expense</button></div>
-</div></form><div class="notice">UPI auto-capture is not connected in this web version. PhonePe, Google Pay and Paytm do not expose all personal transactions to an ordinary website. Use manual entry or CSV import for now.</div></section>
+</div></form><div class="notice" style="margin-top:14px;border-color:#285b56;background:#102b2b;color:#b9f5df">
+<strong>📷 Add from payment screenshot</strong>
+<p style="margin:6px 0 10px">Upload a PhonePe, Google Pay or Paytm payment screenshot. PaisaTrack will try to read its date and paid amount.</p>
+<div class="field"><label for="receiptImage">Payment screenshot</label><input id="receiptImage" type="file" accept="image/*"></div>
+<div id="ocrStatus" class="muted" style="font-size:12px" aria-live="polite">Image processing happens in your browser. Review details before saving.</div>
+<div id="ocrPreview" class="hidden" style="margin-top:12px"><div class="formgrid">
+<div class="field"><label for="ocrAmount">Detected amount (₹) — check it</label><input id="ocrAmount" type="number" min="0.01" step="0.01"></div>
+<div class="field"><label for="ocrDate">Detected transaction date — check it</label><input id="ocrDate" type="date"></div>
+<div class="field full"><label for="ocrNote">Merchant / note (optional)</label><input id="ocrNote" maxlength="90" placeholder="UPI payment from screenshot"></div>
+</div><button class="primary" type="button" id="saveOcrBtn">Add detected expense</button></div></div>
+<div class="notice">UPI auto-capture is not connected in this web version. PhonePe, Google Pay and Paytm do not expose all personal transactions to an ordinary website. Use manual entry or CSV import for now.</div></section>
 <section class="panel"><h2>Monthly budget</h2><div class="field"><label for="budget">Set monthly budget (₹)</label><input id="budget" type="number" min="0" step="1" placeholder="e.g. 10000"></div><div class="row"><span class="muted">Spent</span><strong id="budgetSpent">₹0</strong></div><div class="bar"><span id="budgetBar" style="width:0%"></span></div><div class="row"><span class="muted">Budget usage</span><strong id="budgetPct">0%</strong></div><hr style="border:0;border-top:1px solid var(--line);margin:20px 0"><h2>Top categories</h2><div id="categories" class="muted">No expenses this month.</div></section>
 </div>
 <section class="panel transactions"><div class="row"><h2 style="margin:0">Recent transactions</h2><span class="pill" id="allCount">0 total</span></div><div id="transactionList"></div></section>
 <div class="foot">PaisaTrack · Your data stays in this browser on this device. Export a CSV backup regularly.</div>
 </main>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 <script>
 const KEY='paisatrack.transactions.v1', BKEY='paisatrack.budget.v1';
 let transactions=JSON.parse(localStorage.getItem(KEY)||'[]');let budget=Number(localStorage.getItem(BKEY)||0);
@@ -49,5 +60,33 @@ $('clearBtn').addEventListener('click',()=>{if(confirm('Delete all PaisaTrack tr
 function csvCell(v){return '"'+String(v??'').replace(/"/g,'""')+'"'}
 $('exportBtn').addEventListener('click',()=>{let rows=[['date','amount','category','payment','note'],...transactions.map(t=>[t.date,t.amount,t.category,t.payment,t.note])];let blob=new Blob([rows.map(r=>r.map(csvCell).join(',')).join('\n')],{type:'text/csv'});let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='paisatrack-expenses.csv';a.click();URL.revokeObjectURL(a.href)});
 $('importFile').addEventListener('change',async e=>{let f=e.target.files[0];if(!f)return;try{let lines=(await f.text()).split(/\r?\n/).filter(Boolean);let parsed=lines.slice(1).map(line=>{let cells=line.match(/("(?:[^"]|"")*"|[^,]*)(,|$)/g)||[];let vals=cells.map(x=>x.replace(/,$/,'').replace(/^"|"$/g,'').replace(/""/g,'"'));return vals}).filter(v=>v.length>=4);let added=0;for(let v of parsed){let [date,amount,category,payment,note]=v;if(/^\d{4}-\d{2}-\d{2}$/.test(date)&&Number(amount)>0){transactions.push({id:Date.now()+added, date,amount:Number(amount),category:category||'Other',payment:payment||'Other',note:note||''});added++}}save();alert('Imported '+added+' transaction(s).')}catch(err){alert('Could not import this CSV. Please use a PaisaTrack CSV export format.')}e.target.value=''});
+
+function parseOcrDate(text){
+ let m=text.match(/\b(20\d{2})[-/.](\d{1,2})[-/.](\d{1,2})\b/);
+ if(m){let y=+m[1],mo=+m[2],d=+m[3];if(mo>=1&&mo<=12&&d>=1&&d<=31)return `${y}-${String(mo).padStart(2,'0')}-${String(d).padStart(2,'0')}`;}
+ m=text.match(/\b(\d{1,2})[-/.](\d{1,2})[-/.](20\d{2})\b/);
+ if(m){let d=+m[1],mo=+m[2],y=+m[3];if(mo>=1&&mo<=12&&d>=1&&d<=31)return `${y}-${String(mo).padStart(2,'0')}-${String(d).padStart(2,'0')}`;}
+ return '';
+}
+function parseOcrAmount(text){
+ const lines=text.split(/\n/).map(x=>x.trim()).filter(Boolean);
+ const patterns=[/(?:paid|debited|sent|transferred|payment amount|amount)\s*(?:of|:)?\s*(?:₹|rs\.?|inr)?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)/i,/(?:₹|rs\.?|inr)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)/i];
+ for(const p of patterns){for(const line of lines){const m=line.match(p);if(m){const n=Number(m[1].replace(/,/g,''));if(n>0)return n;}}}
+ return null;
+}
+$('receiptImage').addEventListener('change',async e=>{
+ const file=e.target.files[0];if(!file)return;$('ocrPreview').classList.add('hidden');$('ocrStatus').textContent='Reading screenshot… Please wait.';
+ try{if(!window.Tesseract)throw new Error('OCR library did not load. Check your internet connection.');
+ const result=await Tesseract.recognize(file,'eng'),text=result.data.text||'',date=parseOcrDate(text),amount=parseOcrAmount(text);
+ if(!date||!amount){$('ocrStatus').textContent='Could not confidently detect '+(!date?'date':'')+(!date&&!amount?' and ':'')+(!amount?'paid amount':'')+'. Try a clearer screenshot or enter manually.';return;}
+ $('ocrDate').value=date;$('ocrAmount').value=amount;$('ocrNote').value='UPI payment';$('ocrPreview').classList.remove('hidden');$('ocrStatus').textContent='Date and amount detected. Verify both before adding.';
+ }catch(err){$('ocrStatus').textContent=err.message||'Could not read this image.';}
+});
+$('saveOcrBtn').addEventListener('click',()=>{
+ const amount=Number($('ocrAmount').value),date=$('ocrDate').value;
+ if(!Number.isFinite(amount)||amount<=0||!/^\d{4}-\d{2}-\d{2}$/.test(date)){alert('Please check amount and date.');return;}
+ transactions.push({id:Date.now(),amount,date,category:'Other',payment:'UPI',note:$('ocrNote').value.trim()||'UPI payment'});
+ save();$('ocrPreview').classList.add('hidden');$('receiptImage').value='';$('ocrStatus').textContent='Expense added. Monthly totals recalculated.';
+});
 render();
 </script></body></html>
