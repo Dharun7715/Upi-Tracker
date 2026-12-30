@@ -57,7 +57,7 @@ class MainActivity : Activity() {
   items.forEach { e ->
    val amount = "₹" + String.format(Locale.US, "%.2f", e.amountPaise / 100.0)
    val date = SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()).format(Date(e.timestamp))
-   label("$date • \${e.source}\n\${e.direction}: $amount")
+   label("$date • ${e.source}\n${e.direction}: $amount")
   }
   action("Export CSV") { shareCsv(items) }
   action("Clear local transactions") { ExpenseStore.clear(this); render() }
@@ -68,7 +68,7 @@ class MainActivity : Activity() {
    appendLine("date,source,type,amount_inr")
    items.forEach { e ->
     val date = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date(e.timestamp))
-    appendLine("$date,\"\${e.source}\",\${e.direction},\${"%.2f".format(Locale.US, e.amountPaise / 100.0)}")
+    appendLine("$date,\"${e.source}\",${e.direction},${"%.2f".format(Locale.US, e.amountPaise / 100.0)}")
    }
   }
   val send = Intent(Intent.ACTION_SEND).apply {
